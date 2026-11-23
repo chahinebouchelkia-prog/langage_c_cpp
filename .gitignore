@@ -1,0 +1,16 @@
+# Binaires compilés
+bin/
+*.o
+*.out
+a.out
+exo1
+exo2
+exo3
+exo4
+exo5
+
+# LaTeX auxiliaire
+*.aux
+*.log
+*.toc
+*.synctex.gz

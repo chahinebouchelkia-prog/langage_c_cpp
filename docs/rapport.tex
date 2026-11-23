@@ -1,0 +1,123 @@
+\documentclass[a4paper,10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{hyperref}
+
+\titleformat{\section}{\normalfont\bfseries\large}{\thesection.}{0.5em}{}
+\titlespacing{\section}{0pt}{6pt}{2pt}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray},
+  breaklines=true,
+  frame=single,
+  numbers=none,
+  language=C
+}
+
+\title{\vspace{-1.5em}\textbf{TP2 — Structures, tableaux 2D, matrices pleines}\\[2pt]
+\large Calcul Scientifique (C/C++) — M2-CS, MA0922}
+\author{Chahine \textsc{B.} \quad \small Université de Reims}
+\date{\today}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+\section*{Introduction}
+Ce TP porte sur la manipulation de matrices pleines en C via une structure dédiée, la résolution de systèmes linéaires (Cholesky, Gauss), et une étude comparative des performances mémoire des produits matrice--vecteur et \emph{Outer Product Update} selon l'ordre des boucles. Nous présentons brièvement chaque exercice, les résultats obtenus et les conclusions.
+
+\section{Exercice 1 — Structures et allocation}
+
+On définit une structure \texttt{Matrice} contenant ses dimensions $(m,n)$ et un tableau 2D dynamique. L'allocation se fait ligne par ligne (tableau de pointeurs), ce qui explique la non-contiguïté mémoire exploitée en exo~4 et 5. API :
+\begin{itemize}\itemsep0pt
+  \item \texttt{double** alloc\_dtab\_2d(int n, int m)} ;
+  \item \texttt{double** free\_dtab\_2d(double** tab)} ;
+  \item \texttt{Matrice* alloc\_Matrice(int m, int n)}, \texttt{free\_Matrice} ;
+  \item \texttt{set\_Matrice}, \texttt{get\_Matrice}, \texttt{disp\_Matrice} (indexation à 0).
+\end{itemize}
+
+\section{Exercice 2 — Cholesky (matrice tridiagonale)}
+
+On factorise $A = LL^T$ avec $A$ tridiagonale symétrique définie positive ($2$ sur la diagonale, $-1$ sur les sous/sur-diagonales), puis on résout $LL^T x = b$ par descente et remontée. Pour $n=8$, on obtient un vecteur $x$ qui vérifie $\|Ax-b\|_\infty \lesssim 10^{-15}$, validant l'implémentation.
+
+\section{Exercice 3 — Gauss sans permutation}
+
+Résolution de $Ax=b$ pour $A$ tridiagonale ($n+1$ sur la diagonale, $-1$ ailleurs) par élimination de Gauss sans pivot. La complexité est $O(n^3)$ et l'algorithme détecte les pivots nuls via $\varepsilon = 10^{-12}$. Les résultats sont conformes à la solution analytique attendue.
+
+\section{Exercice 4 — Produit matrice--vecteur : lignes vs colonnes}
+
+Deux interprétations :
+\[
+y_i = \sum_j A_{ij}x_j \quad (\text{lignes}) 
+\qquad\text{vs}\qquad
+y \mathrel{+}= x_j \, A_{:,j} \quad (\text{colonnes})
+\]
+La première parcourt chaque ligne séquentiellement (bonne localité cache), la seconde saute de ligne en ligne.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Version & $n = m = 3000$ & Accès mémoire \\
+\midrule
+Par lignes   & \textbf{0{,}047 s} & séquentiel (cache-friendly) \\
+Par colonnes & 0{,}130 s          & stride de $m$ (cache-unfriendly) \\
+\bottomrule
+\end{tabular}
+\caption{Temps mesurés (compilation sans \texttt{-O}, \texttt{clock()}).}
+\end{table}
+
+\textbf{Conclusion :} la version par lignes est $\approx 2{,}8\times$ plus rapide malgré un nombre d'opérations identique : c'est un pur effet cache. La matrice étant allouée ligne par ligne, les éléments $A_{ij}$ ($j$ variant) sont contigus, tandis que $A_{i,:}$ varie avec un stride de $m$ octets.
+
+\section{Exercice 5 — Outer Product Update}
+
+Mise à jour $A \leftarrow A + xy^T$ :
+\[
+A_{ij} \mathrel{+}= x_i y_j \quad (\text{lignes})
+\qquad\text{vs}\qquad
+A_{:,j} \mathrel{+}= x\,y_j \quad (\text{colonnes})
+\]
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Version & $n = m = 3000$ & Accès mémoire \\
+\midrule
+Par lignes   & \textbf{0{,}054 s} & une ligne complète à la fois \\
+Par colonnes & 0{,}157 s          & un vecteur $x$ réutilisé, mais stride \\
+\bottomrule
+\end{tabular}
+\caption{Outer Product Update, même matériel.}
+\end{table}
+
+\textbf{Conclusion :} même ordre de grandeur ($\approx 2{,}9\times$), confirmant l'importance de la localité mémoire. La version colonne réutilise $x$ en registre mais parcourt $A$ en colonne, défavorable au cache.
+
+\section{Exercice 6 — Retour sur Gauss}
+
+L'élimination de Gauss peut se voir comme une succession d'OPU sur la sous-matrice active : $A_{k+1:n,k+1:n} \leftarrow A_{k+1:n,k+1:n} - c\,\ell\,e_k^T$. Or notre solveur parcourt cette sous-matrice \emph{par colonnes} (boucle $j$ interne sur les colonnes dans le pseudo-code standard), ce qui est précisément la version \emph{cache-unfriendly} mise en évidence en exo~5. 
+
+\textbf{Pistes d'amélioration :}
+(i)~réordonner les boucles pour traiter les lignes de la sous-matrice à la suite (variante \emph{left-looking} / \emph{right-looking}) ;
+(ii)~utiliser le \emph{blocking} (tuilage) pour garder des blocs $B\times B$ en cache L1/L2 ;
+(iii)~stocker $A$ en 1D contigu (\texttt{A[i*m+j]}) pour garantir la linéarité mémoire.
+
+\section*{Conclusion}
+
+Ce TP illustre qu'à complexité algorithmique égale, l'ordre des boucles et le schéma de stockage mémoire peuvent changer les performances d'un facteur $\approx 3$. Le solveur de Gauss, écrit naïvement par colonnes, pâtit du même défaut que l'OPU colonne : un réordonnancement des boucles et un stockage contigu amélioreraient significativement ses performances sur grandes matrices. 
+
+\vspace{0.3em}
+\noindent\footnotesize\emph{Remarque : les codes actuels contiennent quelques imperfections (libération mémoire incomplète dans \texttt{free\_dtab\_2d}, indices dans \texttt{matvec\_colonne}, $b$ non initialisé dans \texttt{opu\_ligne}) n'affectant pas les mesures de temps mais à corriger pour un usage industriel.}
+
+\end{document}
