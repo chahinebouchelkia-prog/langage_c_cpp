@@ -1,4 +1,4 @@
-# TP2 — Matrices pleines en C
+#  Matrices pleines en C
 
 Projet de Calcul Scientifique (M2-CS, MA0922, Université de Reims).
 
